@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ACA - Estoque Cloud</title>
+    
+    <meta name="theme-color" content="#1e293b">
+    <link rel="manifest" href='data:application/json,{"name":"Estoque ACA","short_name":"ACA","start_url":".","display":"standalone","background_color":"#1e293b","theme_color":"#eab308","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/2897/2897785.png","sizes":"512x512","type":"image/png"}]}'>
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2897/2897785.png">
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen font-sans">
+
+    <div class="max-w-4xl mx-auto p-2 md:p-4">
+        <header class="bg-slate-800 text-white p-5 rounded-t-xl shadow-lg border-b-4 border-yellow-500 flex justify-between items-center">
+            <div>
+                <h1 class="text-xl font-bold italic text-yellow-500">ACA CLOUD</h1>
+                <p id="status" class="text-[10px] opacity-70 uppercase font-bold tracking-widest mt-1 italic">Conectando ao banco...</p>
+            </div>
+            <button onclick="baixarDados()" class="bg-yellow-500 hover:bg-yellow-600 text-slate-900 px-3 py-1.5 rounded-lg text-[10px] font-black transition-all">
+                ATUALIZAR
+            </button>
+        </header>
+
+        <div class="bg-white p-4 shadow-md border-b">
+            <details class="group">
+                <summary class="list-none flex justify-center cursor-pointer text-gray-400 hover:text-indigo-600 transition-colors">
+                    <span class="text-[10px] font-bold uppercase tracking-widest group-open:hidden">⚙️ Importar Novos Arquivos</span>
+                    <span class="text-[10px] font-bold uppercase tracking-widest hidden group-open:block">Fechar Painel</span>
+                </summary>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 p-4 bg-slate-50 rounded-xl border-2 border-dashed">
+                    <div>
+                        <label class="block text-[10px] font-bold text-gray-500 mb-1 uppercase">1. Arquivo Estoque</label>
+                        <input type="file" id="fileEstoque" class="text-xs w-full">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-gray-500 mb-1 uppercase">2. Arquivo Seguros</label>
+                        <input type="file" id="fileSeguro" class="text-xs w-full">
+                    </div>
+                    <button onclick="enviarParaNuvem()" class="md:col-span-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black py-3 rounded-xl shadow-lg transition-all uppercase text-xs">
+                        🚀 Enviar e Atualizar Todos os Aparelhos
+                    </button>
+                </div>
+            </details>
+        </div>
+
+        <div class="bg-white p-4 shadow-md sticky top-0 z-10">
+            <div class="relative">
+                <input type="text" id="searchInput" placeholder="Pesquisar produto ou código..." class="w-full p-4 pl-12 border-2 border-gray-100 rounded-xl outline-none focus:border-yellow-500 transition-all text-lg font-medium shadow-inner">
+                <span class="absolute left-4 top-4 text-xl opacity-20">🔍</span>
+            </div>
+        </div>
+
+        <div id="results" class="mt-4 space-y-3 pb-20">
+            <div class="text-center p-20 text-gray-300 italic">Carregando dados da nuvem...</div>
+        </div>
+    </div>
+
+    <script>
+        // CONFIGURAÇÕES SUPABASE
+        const SUPABASE_URL = 'https://luvbfuujuaxzrhjyyboa.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_jTaM0GxOTOiNg5q0c0yumg_xJU989jT';
+        const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        let dbEstoqueLocal = {};
+
+        // Palavras-chave Móveis
+        const keywordsMoveis = ['G-ROUPA', 'GUARDA-ROUPA', 'COMODA', 'PAINEL', 'RACK', 'ESTANTE', 'SOFA', 'ESCRIVANIA', 'MESA', 'CADEIRA', 'COZINHA', 'ARMARIO', 'CAMA', 'COLCHAO', 'CABECEIRA', 'CRIADO', 'ESTOFADO', 'SAPATEIRA'];
+        const eMovel = (d) => keywordsMoveis.some(k => d.toUpperCase().includes(k));
+        const formatBR = (v) => v ? v.replace('.', ',') : "0,00";
+
+        // 1. BUSCAR DADOS (NUVEM -> CELULAR)
+        async function baixarDados() {
+            const status = document.getElementById('status');
+            status.innerText = "⏳ SINCRONIZANDO...";
+            
+            const { data, error } = await _supabase.from('produtos_aca').select('*');
+            
+            if (error) {
+                status.innerText = "❌ ERRO DE CONEXÃO";
+                console.error(error);
+            } else {
+                dbEstoqueLocal = {};
+                data.forEach(p => {
+                    dbEstoqueLocal[p.cod] = {
+                        cod: p.cod, desc: p.descricao, saldo: p.saldo, preco: p.preco,
+                        s1: p.seguro1, s2: p.seguro2, isMovel: p.is_movel
+                    };
+                });
+                renderizar(Object.values(dbEstoqueLocal));
+                status.innerText = `✅ ONLINE: ${data.length} ITENS`;
+            }
+        }
+
+        // 2. ENVIAR DADOS (CELULAR -> NUVEM)
+        async function enviarParaNuvem() {
+            const lista = Object.values(dbEstoqueLocal).map(p => ({
+                cod: p.cod, descricao: p.desc, saldo: p.saldo, preco: p.preco,
+                seguro1: p.s1, seguro2: p.s2, is_movel: p.isMovel
+            }));
+
+            if(lista.length === 0) return alert("Carregue os arquivos primeiro!");
+            
+            if(!confirm(`Deseja atualizar ${lista.length} produtos na nuvem para todos os aparelhos?`)) return;
+
+            document.getElementById('status').innerText = "🚀 SUBINDO DADOS...";
+            
+            const { error } = await _supabase.from('produtos_aca').upsert(lista);
+
+            if (error) {
+                alert("Erro ao subir: " + error.message);
+            } else {
+                alert("Estoque atualizado com sucesso em todos os aparelhos!");
+                baixarDados();
+            }
+        }
+
+        // Lógica de Processamento de Arquivos
+        document.getElementById('fileEstoque').addEventListener('change', function(e) {
+            const reader = new FileReader();
+            reader.onload = function() {
+                const linhas = reader.result.split('\n');
+                linhas.forEach(linha => {
+                    const regex = /(\d{6})\s+(.+?)\s+(\d+[\.,]\d{2})\s+\d+[\.,]\d+\s+(\d+[\.,]\d{2})/;
+                    const match = linha.match(regex);
+                    if (match) {
+                        const cod = match[1];
+                        const desc = match[2].trim();
+                        dbEstoqueLocal[cod] = { cod, desc, saldo: formatBR(match[3]), preco: formatBR(match[4]), s1: "---", s2: "---", isMovel: eMovel(desc) };
+                    }
+                });
+                renderizar(Object.values(dbEstoqueLocal));
+                alert("Estoque processado localmente. Agora clique em 'ENVIAR PARA NUVEM'.");
+            };
+            reader.readAsText(e.target.files[0]);
+        });
+
+        document.getElementById('fileSeguro').addEventListener('change', function(e) {
+            const reader = new FileReader();
+            reader.onload = function() {
+                const linhas = reader.result.split('\n');
+                linhas.forEach(linha => {
+                    const partes = linha.trim().split(/\s+/);
+                    if (partes.length >= 8) {
+                        const cod = partes[2];
+                        if (dbEstoqueLocal[cod]) {
+                            dbEstoqueLocal[cod].s1 = formatBR(partes[partes.length-2]);
+                            dbEstoqueLocal[cod].s2 = dbEstoqueLocal[cod].isMovel ? "N/A" : formatBR(partes[partes.length-1]);
+                        }
+                    }
+                });
+                renderizar(Object.values(dbEstoqueLocal));
+                alert("Seguros vinculados localmente. Agora clique em 'ENVIAR PARA NUVEM'.");
+            };
+            reader.readAsText(e.target.files[0]);
+        });
+
+        function renderizar(lista) {
+            const container = document.getElementById('results');
+            if (lista.length === 0) {
+                container.innerHTML = '<div class="text-center p-10 text-gray-400 font-medium italic">Nenhum produto encontrado.</div>';
+                return;
+            }
+            container.innerHTML = lista.map(p => `
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                    <div class="p-4 flex justify-between items-start bg-slate-50 border-b">
+                        <div class="flex-1">
+                            <div class="flex items-center gap-2">
+                                <span class="text-[9px] font-black bg-slate-700 text-white px-2 py-0.5 rounded italic">COD ${p.cod}</span>
+                                ${p.isMovel ? '<span class="text-[9px] font-black bg-orange-500 text-white px-2 py-0.5 rounded">MÓVEIS</span>' : ''}
+                            </div>
+                            <h2 class="text-[13px] font-bold text-slate-800 mt-2 uppercase leading-tight">${p.desc}</h2>
+                        </div>
+                        <div class="text-right ml-4">
+                            <p class="text-[9px] text-gray-400 font-bold uppercase">Saldo</p>
+                            <p class="text-xl font-black text-slate-800">${p.saldo}</p>
+                        </div>
+                    </div>
+                    <div class="p-3 grid grid-cols-3 gap-2">
+                        <div class="bg-gray-50 p-2 rounded text-center">
+                            <p class="text-[8px] text-gray-400 font-bold uppercase">Preço Un.</p>
+                            <p class="text-[12px] font-bold text-gray-700">R$ ${p.preco}</p>
+                        </div>
+                        <div class="bg-blue-50 p-2 rounded text-center border border-blue-100 shadow-sm">
+                            <p class="text-[8px] text-blue-600 font-black uppercase">Garantia 1A</p>
+                            <p class="text-[12px] font-black text-blue-800">R$ ${p.s1}</p>
+                        </div>
+                        <div class="bg-green-50 p-2 rounded text-center border border-green-100 shadow-sm">
+                            <p class="text-[8px] text-green-600 font-black uppercase">Garantia 2A</p>
+                            <p class="text-[12px] font-black text-green-800">${p.isMovel ? 'INDISP.' : 'R$ ' + p.s2}</p>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            const termo = e.target.value.toLowerCase();
+            const filtrados = Object.values(dbEstoqueLocal).filter(p => p.desc.toLowerCase().includes(termo) || p.cod.includes(termo));
+            renderizar(filtrados);
+        });
+
+        // Inicia buscando dados da nuvem ao abrir
+        baixarDados();
+    </script>
+</body>
+</html>
